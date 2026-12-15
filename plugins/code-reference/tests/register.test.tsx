@@ -28,6 +28,10 @@ const NESTED = '/work/backend/wt-709-review/lambda/internal/fono_vat.go'
 
 const FILE = Array.from({ length: 900 }, (_, i) => `line ${i + 1}`).join('\n')
 
+/** A state machine whose line 985 is far wider than the pane, as JSONata in a step function is. */
+const LONG_LINE = `          "bir_order_discount": "{% $states.input.document_type = 'sales' and $exists($states.input.billing_order.discounts.food_discounts.net) ? $abs($number($states.input.billing_order.discounts.food_discounts.net)) : 0 %}",`
+const ASL = Array.from({ length: 1100 }, (_, i) => (i === 984 ? LONG_LINE : `        "Next": "Step ${i + 1}",`)).join('\n')
+
 const REPLY = [
   '**Code reference:** /work',
   '',
@@ -64,7 +68,7 @@ type World = {
 /** The world beneath the plugin: files on disk, git, gh, an MCP server, and the UI calls. */
 function world(on: On, env: Record<string, string> = { TERM_PROGRAM: 'iTerm.app', HOME }, commands: string[] = []): World {
   const w: World = { contexts: [], submits: [], toasts: [], opens: [], argv: [], mcp: [], messages: [], hasGh: true, mcpTools: [], isOpen: false, clock: mock.clock(on, { now: Date.parse('2026-10-09T06:00:00Z') }) }
-  const files: Record<string, string> = { [NESTED]: FILE, '/work/hooks/register.tsx': FILE, '/work/hooks/review.ts': FILE, [`${WT}/infra/iam.tf`]: Array.from({ length: 51 }, (_, i) => `l${i + 1}`).join('\n') }
+  const files: Record<string, string> = { '/work/infra/definition.asl.json': ASL, [NESTED]: FILE, '/work/hooks/register.tsx': FILE, '/work/hooks/review.ts': FILE, [`${WT}/infra/iam.tf`]: Array.from({ length: 51 }, (_, i) => `l${i + 1}`).join('\n') }
   const existing = new Set<string>()
   mock.store(on, { setup: { isAsked: true } })
   mock.env(on, env)
@@ -210,6 +214,30 @@ test('the docked pane fills the rows it is given when the desktop lays its regio
   // The height of what the region drew before: a header and one line.
   await pane.resize({ columns: PANE_PROPS.bodyColumns, rows: 2, in: 'pane' })
   for (const line of ['line 790', 'line 792', 'line 811', 'line 812']) expect(await pane.find({ type: 'Text', text: line, in: 'pane' })).toBeTruthy()
+})
+
+test('a line wider than the pane wraps onto the rows below it, the same in the terminal and the desktop, and scrolls a row at a time', async ($, on) => {
+  const w = world(on)
+  await start($, w)
+  const reply = ['**Code reference:** /work', '', 'The discount is read in [Map BIR Lines](infra/definition.asl.json:985).'].join('\n')
+  await answer($, w, reply)
+  const drawn: Record<string, string> = {}
+  for (const surface of SURFACES) {
+    const pane = await $.ui.mount({ plugin: 'code-reference', surface, component: 'Pane', requestId: 'code-reference', props: PANE_PROPS, viewport: VIEW })
+    drawn[surface] = JSON.stringify(await pane.drawn({ in: 'pane' }))
+    await pane.unmount()
+  }
+  expect(drawn.terminal).toBe(drawn.desktop)
+  // Both reads of the discount show, and the line's end: nothing is cut off with …
+  expect(drawn.terminal?.split('food_discounts').length).toBe(3)
+  expect(drawn.terminal).toContain('%}')
+  expect(drawn.terminal).not.toContain('…')
+  const pane = await $.ui.mount({ plugin: 'code-reference', surface: 'terminal', component: 'Pane', requestId: 'code-reference', props: PANE_PROPS, viewport: VIEW })
+  const before = JSON.stringify(await pane.drawn({ in: 'pane' }))
+  await pane.key({ key: 'down', in: 'pane' })
+  const after = JSON.stringify(await pane.drawn({ in: 'pane' }))
+  expect(after).not.toBe(before)
+  expect(after).toContain('food_discounts')
 })
 
 test('a place in another repository opens by its absolute path, wherever the session started', async ($, on) => {

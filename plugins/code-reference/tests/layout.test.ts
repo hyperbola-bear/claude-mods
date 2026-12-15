@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import type { CodeView, Place } from '../types'
 import { rowsFromText } from '../hooks/code.ts'
 import { parseDoc } from '../hooks/doc.ts'
-import { boxRows, codeRow, hitAt, paneRows, replyRows, width, wrap } from '../hooks/layout.ts'
+import { boxRows, codeRow, codeRows, hitAt, paneRows, replyRows, width, wrap } from '../hooks/layout.ts'
 import type { Row } from '../hooks/layout.ts'
 
 const text = (r: Row) => r.map(s => s.t).join('')
@@ -88,4 +88,49 @@ test('the pane: one header line, then code in every other row, the place a littl
   expect(text(failed[0] ?? [])).toContain('editor   github')
   expect(text(failed[1] ?? [])).toMatch(/^! The PR page didn't load in terminal-browser\. +retry$/)
   expect(hitAt(failed, 63, 1)).toBe('retry')
+})
+
+test('a long code line wraps in the pane: the number on its first row, the rest hanging at its indent', () => {
+  const place: Place = { n: 1, path: 'a.json', line: 2, endLine: 2, phrase: 'x' }
+  const line = '    "bir_order_discount": "{% $states.input.document_type = \'sales\' and $exists($x) ? $abs($number($y)) : 0 %}",'
+  const rows = codeRows({ o: 2, n: 2, p: 2, k: ' ', s: line }, place, 3, 40, false).map(text)
+  expect(rows.length).toBeGreaterThan(2)
+  for (const r of rows) expect(r).toHaveLength(40)
+  expect(rows[0]).toMatch(/^▌ {2}2 {5}"bir_order_discount"/)
+  // Every row after the first keeps the mark, leaves the number blank and hangs at the line's indent.
+  for (const r of rows.slice(1)) expect(r).toMatch(/^▌ {4} {4}\S/)
+  // Nothing is lost: the rows put back together are the line.
+  expect(rows.map((r, i) => r.slice(i === 0 ? 5 : 9)).join('').replace(/\s+/g, '')).toBe(line.replace(/\s+/g, ''))
+  // A changed line keeps its color on every row, and its sign on the first.
+  const added = codeRows({ o: null, n: 2, p: 2, k: '+', s: line }, place, 3, 40, true)
+  expect(text(added[0] ?? [])).toContain('2 + ')
+  expect(text(added[1] ?? [])).not.toContain('+ ')
+  for (const r of added) expect(r.at(-1)).toMatchObject({ bg: 'diffAdded' })
+})
+
+test('the pane wraps its lines and scrolls a row at a time, numbers lined up with the line they start', () => {
+  const long = 'x'.repeat(100)
+  const source = Array.from({ length: 60 }, (_, i) => (i % 5 === 4 ? `line ${i + 1} ${long}` : `line ${i + 1}`)).join('\n')
+  const place: Place = { n: 1, path: 'a.ts', line: 20, endLine: 20, phrase: 'x' }
+  const view: CodeView = { kind: 'rows', rows: rowsFromText(source), above: 0, below: 0, note: 'local' }
+  const props = { place, view, tag: 'local', note: null, isPr: false, empty: '', cols: 40, rows: 20 }
+  const at = paneRows(props, 40, 20, 0)
+  expect(at.rows).toHaveLength(20)
+  for (const r of at.rows) expect(width(r)).toBe(40)
+  expect(at.rows.map(text).some(r => r.startsWith('▌20 line 20 xxx'))).toBe(true)
+  // Line 20 wraps onto 3 rows: the row after its last is line 21.
+  const shown = at.rows.map(text)
+  const twenty = shown.findIndex(r => r.startsWith('▌20 '))
+  expect(shown.slice(twenty + 1, twenty + 3).every(r => r.startsWith('▌   x'))).toBe(true)
+  expect(shown[twenty + 3]).toMatch(/^ 21 line 21 +$/)
+  expect(at.total).toBe(60 + 12 * 2)
+  // One step down moves one row, into the middle of a wrapped line.
+  const down = paneRows(props, 40, 20, 1)
+  expect(down.top).toBe(at.top + 1)
+  expect(text(down.rows[1] ?? [])).toBe(text(at.rows[2] ?? []))
+  // Scrolled to the end, the last line shows whole at the bottom.
+  const end = paneRows(props, 40, 20, 1000)
+  expect(end.top).toBe(end.total - 19)
+  expect(text(end.rows.at(-1) ?? [])).toMatch(/^ {4}x+ *$/)
+  expect(end.rows.map(text).some(r => r.startsWith(' 60 line 60'))).toBe(true)
 })

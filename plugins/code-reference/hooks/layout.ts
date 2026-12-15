@@ -199,6 +199,78 @@ export function codeRow(r: CodeLine, p: Place | null, numW: number, w: number, s
   return pad(row, w, bg ? { bg } : {})
 }
 
+/** The cells before a code line's text: the mark, the number and a space, and the sign column when there is one. */
+const gutterWidth = (numW: number, signs: boolean) => numW + 2 + (signs ? 2 : 0)
+
+/**
+ * Where each row of a line starts in `s` when it wraps at `room` cells. The
+ * rows after the first hang at the line's indent, up to a third of the row so
+ * a deep line keeps room, and break after a space or a punctuation mark when
+ * one falls in the row's last 40%.
+ */
+export function wrapAt(s: string, room: number): { starts: number[]; indent: number } {
+  const r = Math.max(1, room)
+  const indent = Math.min(s.length - s.trimStart().length, Math.floor(r / 3))
+  const starts = [0]
+  let at = 0
+  let w = r
+  while (s.length - at > w) {
+    let end = at + w
+    for (let i = end; i > at + Math.ceil(w * 0.6); i -= 1) {
+      if (/[\s,;.:?(){}[\]=+*\/&|-]/.test(s[i - 1] ?? '')) {
+        end = i
+        break
+      }
+    }
+    // A space after the break ends this row rather than starting the next.
+    if (s[end] === ' ' && end < at + w) end += 1
+    at = end
+    starts.push(at)
+    w = Math.max(1, r - indent)
+  }
+  return { starts, indent }
+}
+
+/** How many rows a code line takes in the pane at width `w`. */
+export const lineHeight = (r: CodeLine, numW: number, w: number, signs: boolean) => wrapAt(r.s.replace(/\t/g, '  '), w - gutterWidth(numW, signs)).starts.length
+
+/**
+ * One code line wrapped onto as many rows of `w` cells as it needs: the number
+ * on the first row only, the rows after it hanging at the line's indent, the
+ * place's mark and an added or removed line's color on every row.
+ */
+export function codeRows(r: CodeLine, p: Place | null, numW: number, w: number, signs: boolean): Row[] {
+  const isHit = isTarget(r, p)
+  const bg = r.k === '+' ? 'diffAdded' : r.k === '-' ? 'diffRemoved' : undefined
+  const word = r.k === '+' ? 'diffAddedWord' : 'diffRemovedWord'
+  const lit = isHit || r.k !== ' '
+  const gutter = (first: boolean): Row => {
+    const num = first ? String(r.n ?? r.o ?? '').padStart(numW) : ' '.repeat(numW)
+    const row: Row = [S(isHit ? '▌' : ' ', { fg: 'claude' }), S(`${num} `, lit ? { fg: 'text', d: r.k === '-' } : DIM)]
+    if (signs) row.push(S(first && r.k !== ' ' ? `${r.k} ` : '  ', { fg: 'text', bg }))
+    return row
+  }
+  const { starts, indent } = wrapAt(r.s.replace(/\t/g, '  '), w - gutterWidth(numW, signs))
+  const out: Row[] = starts.map((_, k) => (k === 0 ? gutter(true) : [...gutter(false), S(' '.repeat(indent), bg ? { bg } : {})]))
+  const [a, b] = r.hot && r.hot[1] > r.hot[0] ? r.hot : [-1, -1]
+  let row = 0
+  let at = 0
+  for (const tok of tokens(r.s)) {
+    for (let i = 0; i < tok.t.length; ) {
+      const pos = at + i
+      while (row + 1 < starts.length && pos >= (starts[row + 1] as number)) row += 1
+      // Split a token where a row ends and where the changed words start or end.
+      const edge = Math.min(...[a, b, starts[row + 1] ?? Infinity].filter(x => x > pos))
+      const take = Math.min(tok.t.length - i, edge - pos)
+      const inHot = pos >= a && pos < b
+      ;(out[row] as Row).push(S(tok.t.slice(i, i + take), { fg: tok.fg, bg: inHot ? word : bg, d: !lit, soft: true }))
+      i += take
+    }
+    at += tok.t.length
+  }
+  return out.map(x => pad(x, w, bg ? { bg } : {}))
+}
+
 // ---------- the reply ----------
 
 /** A section's places as one row of boxes sharing their walls, the number in the top edge; wrapped onto more rows when they do not fit. */
@@ -359,26 +431,37 @@ export function replyRows(p: ReplyProps, w: number, hover: string | null): Row[]
 
 // ---------- the pane ----------
 
-/** The first row a view shows for a place, before any scrolling: the place a little below the top. */
-export function anchorOf(view: CodeView & { kind: 'rows' }, p: Place, room: number): number {
+/**
+ * The first row a view shows for a place, before any scrolling: the place a
+ * little below the top. `heights` are the rows each line takes once wrapped.
+ */
+export function anchorOf(view: CodeView & { kind: 'rows' }, p: Place, room: number, heights: readonly number[] = []): number {
   if (p.line <= 0) return 0
   const at = Math.max(0, view.rows.findIndex(r => r.p >= p.line))
-  const len = p.endLine - p.line + 1
+  let above = 0
+  for (let i = 0; i < at; i += 1) above += heights[i] ?? 1
+  let len = 0
+  for (let i = at; i < view.rows.length && (view.rows[i] as CodeLine).p <= p.endLine; i += 1) len += heights[i] ?? 1
   const before = len >= room ? 1 : Math.min(8, Math.max(2, Math.floor((room - len) / 3)))
-  return Math.max(0, at - before)
+  return Math.max(0, above - before)
 }
+
+/** Where the pane's code landed: `top` is its first row, `anchor` the row the place puts there, `total` the rows of the whole view, all once wrapped. */
+export type PaneLayout = { rows: Row[]; room: number; top: number; anchor: number; total: number }
 
 /**
  * The pane at `w` by `h`: one header line (the place's number and path, where
  * the code comes from, ↑ ↓ to scroll, editor, GitHub for a PR), a line saying
- * what went wrong when something did, and code in every other row. `scroll`
- * moves the code from where the place puts it; the answer says where it landed.
+ * what went wrong when something did, and code in every other row, each line
+ * wrapped to the width. `scroll` moves the code by rows from where the place
+ * puts it; the answer says where it landed.
  */
-export function paneRows(p: PaneProps, w: number, h: number, scroll: number): { rows: Row[]; start: number; room: number } {
+export function paneRows(p: PaneProps, w: number, h: number, scroll: number): PaneLayout {
   const out: Row[] = []
+  const still = { top: 0, anchor: 0, total: 0 }
   if (!p.place) {
     for (const r of wrap([{ t: p.empty, k: 'text' }], w, null, null, { d: true })) out.push(r)
-    return { rows: out, start: 0, room: 0 }
+    return { rows: out, room: 0, ...still }
   }
   const place = p.place
   const right: Row = [S(p.tag, { d: true }), S('   '), S('↑', { fg: 'suggestion', hit: 'up' }), S(' '), S('↓', { fg: 'suggestion', hit: 'down' }), S('   '), S('editor', { fg: 'suggestion', hit: 'editor' })]
@@ -393,19 +476,30 @@ export function paneRows(p: PaneProps, w: number, h: number, scroll: number): { 
   const room = Math.max(1, h - out.length)
   if (!p.view) {
     out.push([S('Loading code…', { d: true })])
-    return { rows: out, start: 0, room }
+    return { rows: out, room, ...still }
   }
   if (p.view.kind === 'error') {
     out.push(...wrap([{ t: p.view.note, k: 'text' }], w, null, null, { fg: 'error' }))
-    return { rows: out, start: 0, room }
+    return { rows: out, room, ...still }
   }
   const view = p.view
-  const start = Math.max(0, Math.min(anchorOf(view, place, room) + scroll, view.rows.length - room))
-  const shown = view.rows.slice(start, start + room)
-  const numW = Math.max(1, ...shown.map(r => String(r.n ?? r.o ?? '').length))
+  // One number width for the whole view, so the code does not shift as it scrolls.
+  const numW = view.rows.reduce((n, r) => Math.max(n, String(r.n ?? r.o ?? '').length), 1)
   const signs = view.rows.some(r => r.k !== ' ')
-  for (const r of shown) out.push(codeRow(r, place, numW, w, signs))
-  return { rows: out, start, room }
+  const heights = view.rows.map(r => lineHeight(r, numW, w, signs))
+  const anchor = anchorOf(view, place, room, heights)
+  const total = heights.reduce((n, x) => n + x, 0)
+  const top = Math.max(0, Math.min(anchor + scroll, total - room))
+  // The line holding row `top`, and how many of its rows are above the pane.
+  let i = 0
+  let skip = top
+  while (i < heights.length && skip >= (heights[i] ?? 1)) skip -= heights[i++] ?? 1
+  const end = out.length + room
+  for (; i < view.rows.length && out.length < end; i += 1) {
+    out.push(...codeRows(view.rows[i] as CodeLine, place, numW, w, signs).slice(skip, skip + end - out.length))
+    skip = 0
+  }
+  return { rows: out, room, top, anchor, total }
 }
 
 /** What a click at cell (x, y) lands on: the `hit` of the span there. */

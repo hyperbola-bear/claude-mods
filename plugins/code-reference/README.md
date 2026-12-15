@@ -41,7 +41,7 @@ One header line: the place's number and path, where the code comes from (`local`
 - **Explaining:** the files in the session's folder. Uncommitted edits, branches you never pushed and repositories with no remote all work. Lines that differ from the last commit are marked like `git diff`.
 - **Reviewing:** the PR's review worktree (below), the PR's changes marked.
 
-The place's lines carry a `▌` mark. When the pane has focus: the arrow and page keys scroll, `a` and `d` (or ← →) step through the places, `e` opens the editor, `o` the PR's page. `editor` opens the file at the line in the editor you run Claude Code in, or the one named by **Editor command** in `/config`.
+A line longer than the pane wraps onto the rows below it, its number on the first row and the rest hanging at its indent, so nothing is cut off. The place's lines carry a `▌` mark on every row. When the pane has focus: the arrow and page keys scroll, `a` and `d` (or ← →) step through the places, `e` opens the editor, `o` the PR's page. `editor` opens the file at the line in the editor you run Claude Code in, or the one named by **Editor command** in `/config`.
 
 Close the pane and the code shows under its section instead, with `open in pane`. On a terminal narrower than the docking width, or on the main screen (not fullscreen), it shows there too.
 
@@ -57,7 +57,7 @@ Only when no copy is on disk (the checkout failed) does the code come from GitHu
 
 ## Why it looks the same everywhere
 
-The reply and the pane are each one `Client` region. The mod lays out every row itself at the width the app reports: it wraps the prose, draws the boxes and cuts the code lines. Then it draws rows of `Text` in each app's monospaced face (`mono`), so both apps draw them on a grid of cells; the desktop app's own face is proportional, and there the strip of boxes and the rules would drift off their labels. It draws no `Markdown` and no `Button`, because the desktop app draws those natively. Clicks come back as the cell under the pointer and are matched to what was drawn. Colors are theme keys, so each app keeps its own light or dark theme.
+The reply and the pane are each one `Client` region. The mod lays out every row itself at the width the app reports: it wraps the prose, draws the boxes, wraps the pane's code lines and cuts the inline ones. Then it draws rows of `Text` in each app's monospaced face (`mono`), so both apps draw them on a grid of cells; the desktop app's own face is proportional, and there the strip of boxes and the rules would drift off their labels. It draws no `Markdown` and no `Button`, because the desktop app draws those natively. Clicks come back as the cell under the pointer and are matched to what was drawn. Colors are theme keys, so each app keeps its own light or dark theme.
 
 ## Setup
 
