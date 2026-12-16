@@ -1,0 +1,27 @@
+{
+  "name": "compact-pick",
+  "version": "0.1.0",
+  "author": {
+    "name": "Polar"
+  },
+  "description": "You choose what survives a compaction: when Claude Code is about to compact (at its auto-compact threshold or on /compact), it names the 3 to 5 topics the conversation covered and waits while you tick the ones to keep in full; the rest are condensed. /compact-pick at 300k sets the threshold. The picker is drawn the same in the terminal and the desktop app.",
+  "types": "./types/index.d.ts",
+  "license": "MIT",
+  "keywords": [
+    "compaction",
+    "context",
+    "autocompact",
+    "summary",
+    "mod"
+  ],
+  "userConfig": {
+    "waitMinutes": {
+      "type": "number",
+      "title": "Minutes the picker waits",
+      "description": "How long a compaction waits for your pick before it keeps every topic, as Claude Code would. 0 waits until you answer.",
+      "default": 10,
+      "min": 0,
+      "max": 240
+    }
+  }
+}

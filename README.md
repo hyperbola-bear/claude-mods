@@ -1,6 +1,6 @@
 # claude-mods
 
-Four mods for [Claude Code](https://code.claude.com): a control panel above the prompt, replies that point at code, a side chat that draws, and an approval step before every subagent. Each one works in the terminal and in the Claude desktop app. Install them together or one at a time.
+Five mods for [Claude Code](https://code.claude.com): a control panel above the prompt, replies that point at code, a side chat that draws, an approval step before every subagent, and a say in what a compaction keeps. Each one works in the terminal and in the Claude desktop app. Install them together or one at a time.
 
 | Mod | What it does |
 | --- | --- |
@@ -8,8 +8,9 @@ Four mods for [Claude Code](https://code.claude.com): a control panel above the 
 | [code-reference](#code-reference) | Ask about code; the answer links each claim to the lines, and a click shows them in a pane. |
 | [ask](#ask) | A side chat that already knows your session. It answers in a pane and can draw diagrams. |
 | [delegator](#delegator) | Every subagent Claude starts waits for your OK, then shows its progress and cost as it runs. |
+| [compact-pick](#compact-pick) | Before Claude Code compacts the conversation, you pick which of its topics to keep in full. |
 
-## Quick start: all four mods
+## Quick start: all five mods
 
 You need Claude Code 2.1.287 or later (`claude --version`) and Python 3.9 or later (macOS includes it).
 
@@ -34,7 +35,7 @@ No Python needed. Run this in a terminal, with the mod's name in place of `code-
 claude plugin install code-reference --marketplace hyperbola-bear/claude-mods
 ```
 
-Then start a new Claude Code session. The names are `user-hud`, `code-reference`, `ask` and `delegator`.
+Then start a new Claude Code session. The names are `user-hud`, `code-reference`, `ask`, `delegator` and `compact-pick`.
 
 ## Use them
 
@@ -44,6 +45,7 @@ Then start a new Claude Code session. The names are `user-hud`, `code-reference`
 | code-reference | Type `/code-reference` and a question about the code, such as `/code-reference how does login work?`, or a PR link to review. Click a numbered box to see that code. |
 | ask | Type `/ask` and a question, or `/draw` and something to draw. Press `s` in the pane to send an answer to the main chat. |
 | delegator | Nothing to type. When Claude starts a subagent, pick **Approve**, **Change model** or **Refuse**. `/delegator off` turns the approvals off. |
+| compact-pick | Nothing to type. When Claude Code is about to compact, or you type `/compact`, click the topics to keep and then **c compact**. `/compact-pick 1 3` compacts keeping topics 1 and 3, and `/compact-pick at 300k` sets when auto-compact runs. |
 
 ## Change settings
 
@@ -141,6 +143,16 @@ The Delegator pane then follows each agent: its context, tokens, estimated cost,
 
 More in [plugins/delegator](plugins/delegator/README.md).
 
+### compact-pick
+
+![compact-pick: /compact opens a picker of the conversation's three topics; topics 2 and 3 are ticked, c compacts, and the transcript notes which topics were kept in detail](docs/images/compact-pick.gif)
+
+When Claude Code is about to compact the conversation, at its auto-compact threshold or on a bare `/compact`, the compaction waits. A copy of the main chat names the 3 to 5 topics the conversation covered, and a pane asks which to keep. Click a topic to tick it, then **c compact**: the summary keeps the ticked topics in full detail and condenses the rest to a line each. **a keep all** compacts as Claude Code would, and **x not now** skips it; an auto-compaction then asks again once the context has grown by another 5% of the window.
+
+`/compact-pick` picks and compacts now, `/compact-pick 1 3` compacts keeping topics 1 and 3, and `/compact-pick at` shows or sets the auto-compact threshold (`/compact-pick at 300k` runs Claude Code's `/autocompact 300000`).
+
+More in [plugins/compact-pick](plugins/compact-pick/README.md).
+
 ## Known issues
 
 - **Start a new session after installing.** Mods load when a session starts.
@@ -150,6 +162,7 @@ More in [plugins/delegator](plugins/delegator/README.md).
 - **Some links don't open at the line.** Cmd-click opens a code-reference link at the line in VS Code, Cursor, Windsurf and JetBrains terminals. Elsewhere it opens the file, unless **Editor command** names `code`, `cursor` or `windsurf`.
 - **macOS only:** user-hud's cache alert and its sound.
 - **These cost tokens:** each `/ask` question reads the main chat (billed at the cheaper cache-read rate); next steps make one short Haiku call per reply; automatic keep-warm pings, when you turn them on, are billed as cache reads.
+- **compact-pick's keys need a click first.** Its pane sits beside the chat, so `1`–`5`, `c`, `a` and `x` reach it only after you click it once; until then they go to the prompt. Naming the topics reads the main chat once per compaction, billed at the cache-read rate.
 - **delegator waits for you.** Every subagent waits until you answer. Use **Approve all this turn**, or `/delegator off`. Turning it off doesn't release agents that are already waiting.
 
 ## All settings
@@ -204,6 +217,12 @@ Change these with `/plugin configure <mod>@polar-mods` or `/config`. The names b
 | Animate the characters | on | The characters move while their agent runs. |
 | Ask agents to report their steps | on | Adds one line to each agent's task so it reports its steps to the pane. |
 
+### compact-pick
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| Minutes the picker waits | 10 | With no pick by then, every topic is kept. 0 waits until you pick. |
+
 ### The `mods` script
 
 Once the marketplace is added, the script is also on disk at `~/.claude/plugins/marketplaces/polar-mods/mods`.
@@ -237,6 +256,7 @@ claude plugin validate plugins/user-hud && claude plugin test plugins/user-hud
 claude plugin validate plugins/code-reference && claude plugin test plugins/code-reference
 claude plugin validate plugins/ask && claude plugin test plugins/ask
 claude plugin validate plugins/delegator && claude plugin test plugins/delegator
+claude plugin validate plugins/compact-pick && claude plugin test plugins/compact-pick
 ```
 
 Tests don't show what a person sees. To drive a mod in a real Claude Code session and check that the terminal and the desktop app draw the same rows at every width, use the `verify` skill in [.claude/skills/verify](.claude/skills/verify/SKILL.md).
